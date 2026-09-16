@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from 'crypto';
+import { createHmac, randomUUID, timingSafeEqual } from 'crypto';
 
 export interface EnvoiSMSConfig {
   apiKey: string;
@@ -11,15 +11,59 @@ export interface SendMessageOptions {
   to: string;
   message: string;
   from?: string;
-  channel?: 'sms' | 'whatsapp' | 'rcs';
+  /**
+   * Defaults to "sms", which is what an ordinary text to a customer needs —
+   * even when that customer uses WhatsApp. "whatsapp" sends from YOUR OWN
+   * connected WhatsApp Business number: without one the API answers
+   * 403 WHATSAPP_NOT_CONNECTED, and a free-form text outside the 24-hour
+   * customer window answers 400 OUT_OF_24H_WINDOW (use `template`). Nothing
+   * is charged in either case. For a one-time code over WhatsApp with no
+   * connection, use sendOtp({ channel: 'whatsapp' }).
+   */
+  channel?: 'sms' | 'whatsapp';
+  /** Approved WhatsApp template (channel "whatsapp" only). */
+  template?: { name: string; language?: string; variables?: string[] } | string;
   cascade?: boolean;
   metadata?: Record<string, unknown>;
+  /**
+   * Sent as the Idempotency-Key header so a retried request (timeout, 5xx)
+   * can never queue and bill the same message twice. Generated for you when
+   * omitted; pass your own (an order id, for example) to make the guarantee
+   * span your own retries too. Valid 24 hours.
+   */
+  idempotencyKey?: string;
 }
 
 export interface SendBulkOptions {
   messages: Array<{ to: string; message: string; metadata?: Record<string, unknown> }>;
   from?: string;
+  /** See SendMessageOptions.channel — "sms" unless you have a connected WhatsApp Business number. */
   channel?: 'sms' | 'whatsapp';
+  /** See SendMessageOptions.idempotencyKey. */
+  idempotencyKey?: string;
+}
+
+/** What POST /v1/messages returns (202). `id` is the message id to poll or match in webhooks. */
+export interface SendMessageResult {
+  id: string;
+  to: string;
+  channel: string;
+  cascade: boolean;
+  status: 'queued';
+  /** What was actually taken from your balance — 0 on a sandbox key. */
+  cost: { eur: number; mad: number };
+  /** Present only on a sandbox key: nothing was dispatched or charged. */
+  sandbox?: boolean;
+}
+
+export interface SendBulkResult {
+  batch_id: string;
+  total: number;
+  channel: string;
+  estimated_cost: { eur: number; mad: number };
+  messages: Array<{ id?: string; to: string; status: string; [key: string]: unknown }>;
+  /** Entries the platform refused (opted out, outside the WhatsApp window, …) — never charged. */
+  rejected?: Array<{ to: string; error_code: string; error_message?: string; [key: string]: unknown }>;
 }
 
 export interface SendOtpOptions {
@@ -85,41 +129,49 @@ export class EnvoiSMSClient {
 
   // --- Messages ---
   async send(input: SendMessageOptions) {
-    return this.request<{
-      message_id: string;
-      status: string;
-      to: string;
-      channel: string;
-      parts: number;
-      cost_mad?: number;
-      cost_eur?: number;
-    }>('/v1/messages', { method: 'POST', body: JSON.stringify(input) });
+    const { idempotencyKey, ...body } = input;
+    return this.request<SendMessageResult>('/v1/messages', {
+      method: 'POST',
+      body: JSON.stringify(body),
+      headers: { 'Idempotency-Key': idempotencyKey || randomUUID() },
+    });
   }
 
   async sendBulk(input: SendBulkOptions) {
-    return this.request<{
-      batch_id: string;
-      total: number;
-      queued: number;
-      failed: number;
-    }>('/v1/messages/bulk', { method: 'POST', body: JSON.stringify(input) });
+    const { idempotencyKey, ...body } = input;
+    return this.request<SendBulkResult>('/v1/messages/bulk', {
+      method: 'POST',
+      body: JSON.stringify(body),
+      headers: { 'Idempotency-Key': idempotencyKey || randomUUID() },
+    });
   }
 
   async getMessage(messageId: string) {
     return this.request<{
       id: string;
       to: string;
-      status: 'pending' | 'sent' | 'delivered' | 'failed' | 'rejected';
       channel: string;
+      body: string;
+      sender_id: string | null;
+      segments: number;
+      /** queued → sent → delivered; or failed / undeliverable / unconfirmed */
+      status: string;
+      error_code: string | null;
+      error_message: string | null;
+      cost_eur: number;
+      cost_mad: number;
       created_at: string;
-      delivered_at?: string;
-      failure_reason?: string;
+      sent_at: string | null;
+      delivered_at: string | null;
+      failed_at: string | null;
+      operator: string | null;
+      sandbox: number;
     }>(`/v1/messages/${encodeURIComponent(messageId)}`);
   }
 
   async listMessages(limit = 50, offset = 0) {
     return this.request<{
-      messages: Array<Record<string, unknown>>;
+      data: Array<Record<string, unknown>>;
       total: number;
       limit: number;
       offset: number;
@@ -130,11 +182,15 @@ export class EnvoiSMSClient {
   async sendOtp(input: SendOtpOptions) {
     return this.request<{
       session_id: string;
-      message_id: string;
       to: string;
       channel: string;
       status: string;
       expires_at: string;
+      resend_after_seconds: number;
+      cost: { eur: number; mad: number };
+      sandbox?: boolean;
+      /** Sandbox key only: the code, so a rehearsal can complete checkOtp(). */
+      sandbox_code?: string;
     }>('/v1/verify/send', { method: 'POST', body: JSON.stringify(input) });
   }
 
@@ -150,12 +206,18 @@ export class EnvoiSMSClient {
   async getOtpSession(sessionId: string) {
     return this.request<{
       id: string;
+      session_id: string;
       to: string;
-      status: 'pending' | 'verified' | 'failed' | 'expired' | 'voided';
       channel: string;
-      attempts: number;
-      created_at: string;
+      status: string;
+      attempts_used: number;
+      attempts_remaining: number;
+      max_attempts: number;
+      resend_available_in_seconds: number;
+      can_resend_now: boolean;
       expires_at: string;
+      verified_at: string | null;
+      [key: string]: unknown;
     }>(`/v1/verify/${encodeURIComponent(sessionId)}`);
   }
 
@@ -164,8 +226,10 @@ export class EnvoiSMSClient {
     return this.request<{
       balance_mad: number;
       balance_eur: number;
-      currency: string;
+      primary_currency: 'MAD';
       plan: string;
+      plan_expires_at: string | null;
+      plan_days_left: number | null;
     }>('/v1/billing/balance');
   }
 
@@ -254,7 +318,7 @@ export class EnvoiSMSClient {
           headers: {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${this.apiKey}`,
-            'User-Agent': 'EnvoiSMS-NodeSDK/1.1.0',
+            'User-Agent': 'EnvoiSMS-NodeSDK/1.2.0',
             ...(init.headers || {}),
           },
         });
