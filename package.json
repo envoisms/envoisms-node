@@ -31,7 +31,7 @@
   "homepage": "https://envoisms.ma",
   "repository": {
     "type": "git",
-    "url": "https://github.com/n4ouri/envoisms-node.git"
+    "url": "git+https://github.com/n4ouri/envoisms-node.git"
   },
   "bugs": {
     "url": "https://github.com/n4ouri/envoisms-node/issues"
