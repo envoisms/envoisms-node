@@ -1,7 +1,7 @@
 # EnvoiSMS Node.js SDK
 
 [![npm version](https://img.shields.io/npm/v/envoisms.svg)](https://www.npmjs.com/package/envoisms)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/n4ouri/envoisms-node/blob/main/LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/envoisms/envoisms-node/blob/main/LICENSE)
 
 Official Node.js / TypeScript SDK for [EnvoiSMS.ma](https://envoisms.ma) — the direct-operator **SMS**, **WhatsApp Business (WABA)** and **OTP verification** API platform for Morocco (Maroc).
 

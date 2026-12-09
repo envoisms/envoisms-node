@@ -31,10 +31,10 @@
   "homepage": "https://envoisms.ma",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/n4ouri/envoisms-node.git"
+    "url": "git+https://github.com/envoisms/envoisms-node.git"
   },
   "bugs": {
-    "url": "https://github.com/n4ouri/envoisms-node/issues"
+    "url": "https://github.com/envoisms/envoisms-node/issues"
   },
   "devDependencies": {
     "typescript": "^5.0.0",
