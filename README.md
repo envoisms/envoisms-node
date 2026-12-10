@@ -11,7 +11,7 @@ npm install envoisms
 
 ## What is EnvoiSMS.ma?
 
-EnvoiSMS.ma routes transactional and marketing messages through direct connections to Morocco's three mobile operators, plus the official WhatsApp Cloud API — no aggregator, no gray SIM routes.
+EnvoiSMS.ma routes transactional and marketing messages through local routes to Morocco's three mobile operators (Maroc Telecom, Orange, inwi), plus the official WhatsApp Cloud API.
 
 | Channel | What it's for | Covered by this SDK |
 | --- | --- | --- |
@@ -200,7 +200,7 @@ try {
 ## Why teams pick EnvoiSMS.ma over an aggregator
 
 - **Direct routes to IAM, Inwi and Orange** — no international transit hop, no gray-route ban risk.
-- **2.4–2.8 second OTP latency**, measured across IAM, Inwi and Orange — aggregators routing through Europe typically land in the 10s+ range.
+- **Measured, not claimed** — delivery rates per operator are published every month as open data: [Morocco SMS Benchmark](https://envoisms.ma/en/morocco-sms-benchmark/).
 - **Billing in MAD**, no EUR/USD conversion surprises.
 - **Local support** based in Casablanca, not an offshore ticket queue.
 
